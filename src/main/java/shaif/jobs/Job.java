@@ -293,7 +293,7 @@ public class Job {
      * @return результат выполнения задания
      */
     public<T> T getReturnValue(Long jobId, Class<T> clazz){
-        return getJobExecutor().getOptionalReturnValue(jobId, clazz).orElseThrow(()->new RuntimeException("Result is empty"));
+        return getJobExecutor().getOptionalReturnValue(jobId, clazz).orElseThrow(()->new RuntimeException("Return value is empty"));
     }
 
     /**

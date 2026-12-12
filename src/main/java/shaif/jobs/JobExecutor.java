@@ -223,6 +223,7 @@ public class JobExecutor implements BeanNameAware {
             " and #{jobNameFilter}" +
             " and case when cardinality(job.awaited_locks)>0 then not exists(select * from #{schemaName}.job_locks l join #{schemaName}.job j1 on l.job_id=j1.id where not j1.is_done and not j1.is_failed and l.ref=any(job.awaited_locks) and job.id<>j1.id) else true end " +
             " and job.name<>all(?)" +
+            " order by next_run_after"+
             " for update skip locked" +
             " limit 1";
 
@@ -279,7 +280,7 @@ public class JobExecutor implements BeanNameAware {
     protected String addLockKeyQry ="update #{schemaName}.job set awaited_locks=array(select ? union select v from unnest(coalesce(awaited_locks,array[]::text[])) as u(v)) where id=?";
 
     @ToString.Exclude
-    protected String removeLockKeyQry="update #{schemaName}.job set awaited_locks=array(select v from unnest(coalesce(awaited_locks,array[]::text[])) as u(v) except select ?) where id=?";
+    protected String removeLockKeyInJobQry ="update #{schemaName}.job set awaited_locks=array(select v from unnest(coalesce(awaited_locks,array[]::text[])) as u(v) except select ?) where id=?";
 
 
     @ToString.Exclude
@@ -367,7 +368,7 @@ public class JobExecutor implements BeanNameAware {
         clearJobQry = expandSpelExpression(clearJobQry);
         lockKeyQry = expandSpelExpression(lockKeyQry);
         addLockKeyQry = expandSpelExpression(addLockKeyQry);
-        removeLockKeyQry = expandSpelExpression(removeLockKeyQry);
+        removeLockKeyInJobQry = expandSpelExpression(removeLockKeyInJobQry);
         setContextQry = expandSpelExpression(setContextQry);
         getContextQry = expandSpelExpression(getContextQry);
         getParametersQry = expandSpelExpression(getParametersQry);
@@ -891,7 +892,7 @@ public class JobExecutor implements BeanNameAware {
      */
     public boolean lockKey(String lockKey, long id) {
         var rv = 1==jt.update(lockKeyQry, lockKey, lockKey, lockKey, id);
-        removeLockKey(lockKey, id);
+        removeLockKeyInJob(lockKey, id);
         return rv;
     }
 
@@ -923,8 +924,8 @@ public class JobExecutor implements BeanNameAware {
      * @param id
      * @return
      */
-    public boolean removeLockKey(String lockKey, long id) {
-        return 1==jt.update(removeLockKeyQry, lockKey, id);
+    public boolean removeLockKeyInJob(String lockKey, long id) {
+        return 1==jt.update(removeLockKeyInJobQry, lockKey, id);
     }
 
     /**
