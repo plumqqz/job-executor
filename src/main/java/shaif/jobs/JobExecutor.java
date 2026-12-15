@@ -57,8 +57,8 @@ create table tsy.job(
  return_value jsonb
 );
 create table tsy.job_depends_on(
- job_id bigint not null references tsy.job(id),
- depends_on_job_id bigint not null check(depends_on_job_id<>job_id),
+ job_id bigint not null references tsy.job(id) on delete cascade,
+ depends_on_job_id bigint not null check(depends_on_job_id<>job_id) on delete cascade,
  return_value jsonb
 );
 create unique index on tsy.job((md5(name||parameters::text)));
@@ -224,7 +224,7 @@ public class JobExecutor implements BeanNameAware {
             " and case when cardinality(job.awaited_locks)>0 then not exists(select * from #{schemaName}.job_locks l join #{schemaName}.job j1 on l.job_id=j1.id where not j1.is_done and not j1.is_failed and l.ref=any(job.awaited_locks) and job.id<>j1.id) else true end " +
             " and job.name<>all(?)" +
             " order by next_run_after"+
-            " for update skip locked" +
+            " for update of job skip locked" +
             " limit 1";
 
     @ToString.Exclude
@@ -450,10 +450,15 @@ public class JobExecutor implements BeanNameAware {
                     log.debug("Job to run:{}", jobToRun.isEmpty() ? "NOTHING" : jobToRun.get(0).getName());
                     if (!jobToRun.isEmpty()) {
                         jr = jobToRun.get(0);
-                        executionBean = applicationContext.getBean(jr.getName(), JobHandler.class);
-                        runningBeans.compute(jr.getName(), (k, v) -> v == null ? 1 : v + 1);
-                        var limit = executionBean.getMaxRunningLimit();
-                        runningBeanLimits.compute(jr.getName(), (k, v) -> limit);
+                        if(!jt.queryForObject(expandSpelExpression("select exists(select * from #{schemaName}.job_depends_on jdo, #{schemaName}.job j where jdo.depends_on_job_id=j.id and not j.is_done and jdo.job_id=?)"), Boolean.class, jr.getId())) {
+                            executionBean = applicationContext.getBean(jr.getName(), JobHandler.class);
+                            runningBeans.compute(jr.getName(), (k, v) -> v == null ? 1 : v + 1);
+                            var limit = executionBean.getMaxRunningLimit();
+                            runningBeanLimits.compute(jr.getName(), (k, v) -> limit);
+                        }else {
+                            jobToRun=null;
+                            jr=null;
+                        }
                     }
                 } catch (Exception ex) {
                     log.error("Exception:{}", ex.getMessage(), ex);
@@ -795,7 +800,8 @@ public class JobExecutor implements BeanNameAware {
     }
 
     public void independOn(long jobId, long dependsOnJobId){
-        jt.update(expandSpelExpression("delete from #{schemaName}.job_depends_on jdo where (jdo.job_id,jdo.depends_on_job_id)=(?,?)"), jobId, dependsOnJobId);
+        var rv=jt.update(expandSpelExpression("delete from #{schemaName}.job_depends_on jdo where (jdo.job_id,jdo.depends_on_job_id)=(?,?)"), jobId, dependsOnJobId);
+        if(rv!=1) throw new RuntimeException("job "+jobId + " already is not depend on "+dependsOnJobId);
     }
 
     /**
