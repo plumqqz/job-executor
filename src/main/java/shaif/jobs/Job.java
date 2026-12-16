@@ -296,6 +296,10 @@ public class Job {
         return getJobExecutor().getOptionalReturnValue(jobId, clazz).orElseThrow(()->new RuntimeException("Return value is empty"));
     }
 
+    public String getReturnValue(Long jobId){
+        return getJobExecutor().getOptionalReturnValue(jobId).orElseThrow(()->new RuntimeException("Return value is empty"));
+    }
+
     /**
      * Получает результат выполнения задания после окончания
      * @param er результат выполнения
@@ -336,6 +340,10 @@ public class Job {
         return getJobExecutor().getOptionalReturnValue(jobId, clazz);
     }
 
+    public Optional<String> getOptionalReturnValue(Long jobId){
+        return getJobExecutor().getOptionalReturnValue(jobId);
+    }
+
     /**
      * Получает результат выполнения задания после окончания как Optional
      * @param er ссылка на процесс выполнения задания
@@ -345,6 +353,10 @@ public class Job {
      */
     public<T> Optional<T> getOptionalReturnValue(JobExecution er, Class<T> clazz){
         return getOptionalReturnValue(er.getJobId(), clazz);
+    }
+
+    public Optional<String> getOptionalReturnValue(JobExecution er){
+        return getOptionalReturnValue(er.getJobId());
     }
 
     /**

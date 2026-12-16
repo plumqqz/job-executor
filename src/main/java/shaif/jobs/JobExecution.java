@@ -27,8 +27,17 @@ public class JobExecution {
     public<T> Optional<T> getOptionalReturnValue(Class<T> clazz){
         return jobExecutor.getOptionalReturnValue(jobId, clazz);
     }
+
+    public Optional<String> getOptionalReturnValue(){
+        return jobExecutor.getOptionalReturnValue(jobId);
+    }
+
     public<T> T getReturnValue(Class<T> clazz){
         return getOptionalReturnValue(clazz).get();
+    }
+
+    public String getReturnValue(){
+        return getOptionalReturnValue().get();
     }
 
     protected JobExecution(Long jobId, JobExecutor jobExecutor){

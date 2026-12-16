@@ -223,9 +223,18 @@ public class JobExecutor implements BeanNameAware {
             " and #{jobNameFilter}" +
             " and case when cardinality(job.awaited_locks)>0 then not exists(select * from #{schemaName}.job_locks l join #{schemaName}.job j1 on l.job_id=j1.id where not j1.is_done and not j1.is_failed and l.ref=any(job.awaited_locks) and job.id<>j1.id) else true end " +
             " and job.name<>all(?)" +
-            " order by next_run_after"+
+            //" order by next_run_after"+
             " for update of job skip locked" +
             " limit 1";
+
+    private String selectRowToRecheckQry = "select exists(select  * " +
+            " from #{schemaName}.job where not job.is_done and not job.is_failed " +
+            " and not exists(select * from #{schemaName}.job_depends_on jdo, #{schemaName}.job j2 where job.id=jdo.job_id and jdo.depends_on_job_id=j2.id and not j2.is_done)" +
+            " and job.next_run_after<=now()" +
+            " and #{jobNameFilter}" +
+            " and case when cardinality(job.awaited_locks)>0 then not exists(select * from #{schemaName}.job_locks l join #{schemaName}.job j1 on l.job_id=j1.id where not j1.is_done and not j1.is_failed and l.ref=any(job.awaited_locks) and job.id<>j1.id) else true end " +
+            " and job.name<>all(?)" +
+            " and job.id=?)";
 
     @ToString.Exclude
     private String updateOnAbortQry = "update #{schemaName}.job set status_message=?, is_failed=true where id=?";
@@ -354,6 +363,7 @@ public class JobExecutor implements BeanNameAware {
         createTables();
         log.info("Starting with worker number={}", threadsCount);
         selectRowToProcessQry = expandSpelExpression(selectRowToProcessQry);
+        selectRowToRecheckQry = expandSpelExpression(selectRowToRecheckQry);
         updateOnAbortQry = expandSpelExpression(updateOnAbortQry);
         updateOnDoneQry = expandSpelExpression(updateOnDoneQry);
         updateOnStopQry = expandSpelExpression(updateOnStopQry);
@@ -450,7 +460,8 @@ public class JobExecutor implements BeanNameAware {
                     log.debug("Job to run:{}", jobToRun.isEmpty() ? "NOTHING" : jobToRun.get(0).getName());
                     if (!jobToRun.isEmpty()) {
                         jr = jobToRun.get(0);
-                        if(!jt.queryForObject(expandSpelExpression("select exists(select * from #{schemaName}.job_depends_on jdo, #{schemaName}.job j where jdo.depends_on_job_id=j.id and not j.is_done and jdo.job_id=?)"), Boolean.class, jr.getId())) {
+                        //jt.execute("set enable_seqscan to false");
+                        if(jt.queryForObject(selectRowToRecheckQry, Boolean.class, toFilterOutParameter, jr.getId())) {
                             executionBean = applicationContext.getBean(jr.getName(), JobHandler.class);
                             runningBeans.compute(jr.getName(), (k, v) -> v == null ? 1 : v + 1);
                             var limit = executionBean.getMaxRunningLimit();
@@ -463,6 +474,7 @@ public class JobExecutor implements BeanNameAware {
                 } catch (Exception ex) {
                     log.error("Exception:{}", ex.getMessage(), ex);
                 }finally {
+                    jt.execute("set enable_seqscan to true");
                     if(toFilterOutParameter!=null) toFilterOutParameter.free();
                     // adaptive semaphore permits runtime tuning:
                     // when we have nothing to do, we'll decrease available permits till one
@@ -742,6 +754,24 @@ public class JobExecutor implements BeanNameAware {
         } catch (EmptyResultDataAccessException ex){
             throw new NoJobFoundException("No job found for id=" + jobId, ex);
         }
+    }
+
+    /**
+         * Получение возвращаемого значения задания
+         * @param jobId id задания
+         * @return обернутый в Optional результат выполнения задания
+         * @throws CannotDeserializeReturnValueException если не удалась десериализация
+         * @throws NoJobFoundException не удалось найти задние с соответствующим id
+         */
+    public Optional<String> getOptionalReturnValue(Long jobId){
+        String qry = expandSpelExpression("select return_value::text from #{schemaName}.job where job.id=?");
+        log.debug("return value query:{}, jobId={}", qry, jobId);
+        final String content = jt.queryForObject(qry, String.class, jobId);
+        return Optional.ofNullable(content);
+    }
+
+    public Optional<String> getOptionalReturnValue(JobExecution jobExecution) {
+        return getOptionalReturnValue(jobExecution.getJobId());
     }
 
     public <T> Map<Long,T> getReturnValues(Iterable<Long> jobIds, Class<T> clazz) {
