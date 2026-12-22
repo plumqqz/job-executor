@@ -400,12 +400,25 @@ public class Job {
         getJobExecutor().independOn(depender.getJobId(), getId());
     }
 
+    public void makeJobIndependent(long depender){
+        getJobExecutor().independOn(depender, getId());
+    }
+
+    public void independAll(){
+        getJobExecutor().independAll(getId());
+    }
+
+
     /**
      * Делает данное задание зависимым от указанного задания
      * @param dependsOn - задание, от которого должно зависеть данное задание
      */
     public void makeSelfDependent(JobExecution dependsOn){
         getJobExecutor().dependOn(getId(), dependsOn.getJobId());
+    }
+
+    public void makeSelfDependent(long dependsOn){
+        getJobExecutor().dependOn(getId(), dependsOn);
     }
 
     /**

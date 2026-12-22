@@ -34,6 +34,8 @@ public abstract class GenericRetryableJobHandler<P,C> extends GenericJobHandler<
         try{
             return realExecute(job, p, c);
         }  catch (Throwable e) {
+            JobState reaction = handleThrowable(job, p, c, e);
+            if(reaction!=null) return reaction;
             var timeouts = getTimeout();
             var ex = e;
             while (ex!=null) {
@@ -45,6 +47,10 @@ public abstract class GenericRetryableJobHandler<P,C> extends GenericJobHandler<
             throw e;
         }
 
+    }
+
+    public JobState handleThrowable(Job job, P p, C c, Throwable e) {
+        return JobState.ABORT(e.getMessage());
     }
 
 }

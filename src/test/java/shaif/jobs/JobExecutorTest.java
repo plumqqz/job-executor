@@ -240,7 +240,7 @@ public class JobExecutorTest extends JobExecutorBaseTest {
         jobExecutor.submit(handler, "{}");
 
         List<Long> ids = jobExecutor.getJobIdsByName("stopAllHandler");
-        jobExecutor.stopAllJObs(handler);
+        jobExecutor.stopAllJobs(handler);
 
         for (Long id : ids) {
             Optional<JobState> state = jobExecutor.getOptionalJobState(id);

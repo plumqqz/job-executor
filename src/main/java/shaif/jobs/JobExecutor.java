@@ -223,7 +223,7 @@ public class JobExecutor implements BeanNameAware {
             " and #{jobNameFilter}" +
             " and case when cardinality(job.awaited_locks)>0 then not exists(select * from #{schemaName}.job_locks l join #{schemaName}.job j1 on l.job_id=j1.id where not j1.is_done and not j1.is_failed and l.ref=any(job.awaited_locks) and job.id<>j1.id) else true end " +
             " and job.name<>all(?)" +
-            //" order by next_run_after"+
+            " order by next_run_after"+
             " for update of job skip locked" +
             " limit 1";
 
@@ -241,7 +241,7 @@ public class JobExecutor implements BeanNameAware {
     @ToString.Exclude
     private String updateOnDoneQry = "update #{schemaName}.job set status_message=?, context=?::jsonb, is_done=true, return_value=?::jsonb where id=?";
     @ToString.Exclude
-    private String updateOnStopQry = "update #{schemaName}.job set status_message=?, context=?::jsonb, next_run_after='infinity' where id=?";
+    private String updateOnStopQry = "update #{schemaName}.job set status_message=?, context=?::jsonb, next_run_after='4000-01-01 00:00:00' where id=?";
     @ToString.Exclude
     private String updateOnContinueQry = "update #{schemaName}.job set status_message=?, context=?::jsonb, next_run_after=coalesce(to_timestamp(?),next_run_after), return_value=coalesce(?::jsonb, return_value) where id=?";
     @ToString.Exclude
@@ -830,8 +830,11 @@ public class JobExecutor implements BeanNameAware {
     }
 
     public void independOn(long jobId, long dependsOnJobId){
-        var rv=jt.update(expandSpelExpression("delete from #{schemaName}.job_depends_on jdo where (jdo.job_id,jdo.depends_on_job_id)=(?,?)"), jobId, dependsOnJobId);
-        if(rv!=1) throw new RuntimeException("job "+jobId + " already is not depend on "+dependsOnJobId);
+        jt.update(expandSpelExpression("delete from #{schemaName}.job_depends_on jdo where (jdo.job_id,jdo.depends_on_job_id)=(?,?)"), jobId, dependsOnJobId);
+    }
+
+    public void independAll(long jobId){
+        jt.update(expandSpelExpression("delete from #{schemaName}.job_depends_on jdo where jdo.depends_on_job_id=?"), jobId);
     }
 
     /**
@@ -881,7 +884,7 @@ public class JobExecutor implements BeanNameAware {
      * Stop job by setting run time to infinity
      */
     public void stopJob(@NonNull Long jobId){
-        jt.update(expandSpelExpression("update #{schemaName}.job set next_run_after='infinity' where id=?"),jobId);
+        jt.update(expandSpelExpression("update #{schemaName}.job set next_run_after='4000-01-01' where id=?"),jobId);
     }
     public void deleteJob(@NonNull Long jobId){
         jt.update(expandSpelExpression("delete from #{schemaName}.job where id=?"),jobId);
@@ -891,7 +894,7 @@ public class JobExecutor implements BeanNameAware {
         for(var jid: getJobIdsByName(jh.getBeanName()))
             runJob(jid);
     }
-    public void  stopAllJObs(JobHandler jh){
+    public void  stopAllJobs(JobHandler jh){
         for (var jid: getJobIdsByName(jh.getBeanName()))
             stopJob(jid);
     }
