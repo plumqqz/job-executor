@@ -25,6 +25,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.interceptor.DefaultTransactionAttribute;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.util.DigestUtils;
 
 import javax.annotation.PostConstruct;
 import java.io.IOException;
@@ -215,26 +216,20 @@ public class JobExecutor implements BeanNameAware {
     @ToString.Exclude
     private volatile int semaphorePermitsCount = 0;
 
-    private String selectRowToProcessQry = "select " +
-            " * " +
+    private final String selectRowToProcessQryMain="select * " +
             " from #{schemaName}.job where not job.is_done and not job.is_failed " +
             " and not exists(select * from #{schemaName}.job_depends_on jdo, #{schemaName}.job j2 where job.id=jdo.job_id and jdo.depends_on_job_id=j2.id and not j2.is_done)" +
             " and job.next_run_after<=now()" +
             " and #{jobNameFilter}" +
             " and case when cardinality(job.awaited_locks)>0 then not exists(select * from #{schemaName}.job_locks l join #{schemaName}.job j1 on l.job_id=j1.id where not j1.is_done and not j1.is_failed and l.ref=any(job.awaited_locks) and job.id<>j1.id) else true end " +
-            " and job.name<>all(?)" +
+            " and job.name<>all(?)";
+
+    private String selectRowToProcessQry = selectRowToProcessQryMain +
             " order by next_run_after"+
             " for update of job skip locked" +
             " limit 1";
 
-    private String selectRowToRecheckQry = "select exists(select  * " +
-            " from #{schemaName}.job where not job.is_done and not job.is_failed " +
-            " and not exists(select * from #{schemaName}.job_depends_on jdo, #{schemaName}.job j2 where job.id=jdo.job_id and jdo.depends_on_job_id=j2.id and not j2.is_done)" +
-            " and job.next_run_after<=now()" +
-            " and #{jobNameFilter}" +
-            " and case when cardinality(job.awaited_locks)>0 then not exists(select * from #{schemaName}.job_locks l join #{schemaName}.job j1 on l.job_id=j1.id where not j1.is_done and not j1.is_failed and l.ref=any(job.awaited_locks) and job.id<>j1.id) else true end " +
-            " and job.name<>all(?)" +
-            " and job.id=?)";
+    private String selectRowToRecheckQry = "select exists("+selectRowToProcessQryMain+" and job.id=?)";
 
     @ToString.Exclude
     private String updateOnAbortQry = "update #{schemaName}.job set status_message=?, is_failed=true where id=?";
@@ -313,10 +308,8 @@ public class JobExecutor implements BeanNameAware {
             return supplier.get();
         }
     }
-
-    /**
-     * Число воркеров
-     */
+    List<String> failedJobHandlerBeanNames;
+    String failedJobHandlerBeanNamesClause = "false";
 
     private void createTables(){
         if(jt.queryForObject(expandSpelExpression("select 2=(\n" +
@@ -404,6 +397,13 @@ public class JobExecutor implements BeanNameAware {
 
         if(applicationContext==null){
             throw new RuntimeException("ApplicationContext is not set");
+        }
+        failedJobHandlerBeanNames = List.of(applicationContext.getBeanNamesForType(FailedJobHandler.class));
+        if(failedJobHandlerBeanNamesClause==null || failedJobHandlerBeanNames.isEmpty()){
+            failedJobHandlerBeanNamesClause = "false";
+        }else{
+            String quote = "$_" + DigestUtils.md5DigestAsHex(UUID.randomUUID().toString().getBytes()) + "$";
+            failedJobHandlerBeanNamesClause = " job.name in(" + failedJobHandlerBeanNames.stream().map(s -> quote + s + quote).collect(Collectors.joining(","))+")";
         }
     }
 
