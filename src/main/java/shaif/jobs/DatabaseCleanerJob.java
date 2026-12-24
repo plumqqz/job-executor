@@ -31,4 +31,8 @@ public class DatabaseCleanerJob implements JobHandler, BeanNameAware {
         return JobState.CONTINUE("Cleanup done at " + Instant.now().toString(), Duration.ofMinutes(15));
     }
 
+    @Override
+    public int getMaxRunningLimit() {
+        return 1;
+    }
 }

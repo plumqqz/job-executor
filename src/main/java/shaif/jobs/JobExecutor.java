@@ -218,7 +218,7 @@ public class JobExecutor implements BeanNameAware {
 
     private final String selectRowToProcessQryMain="select * " +
             " from #{schemaName}.job where not job.is_done and not job.is_failed " +
-            " and not exists(select * from #{schemaName}.job_depends_on jdo, #{schemaName}.job j2 where job.id=jdo.job_id and jdo.depends_on_job_id=j2.id and not j2.is_done)" +
+            " and not exists(select * from #{schemaName}.job_depends_on jdo, #{schemaName}.job j2 where job.id=jdo.job_id and jdo.depends_on_job_id=j2.id and not(j2.is_done or #{failedJobHandlerBeanNamesClause}))" +
             " and job.next_run_after<=now()" +
             " and #{jobNameFilter}" +
             " and case when cardinality(job.awaited_locks)>0 then not exists(select * from #{schemaName}.job_locks l join #{schemaName}.job j1 on l.job_id=j1.id where not j1.is_done and not j1.is_failed and l.ref=any(job.awaited_locks) and job.id<>j1.id) else true end " +
@@ -352,6 +352,16 @@ public class JobExecutor implements BeanNameAware {
     @PostConstruct
     public void init(){
         transactionTemplate = new TransactionTemplate(transactionManager);
+        if(applicationContext==null){
+            throw new RuntimeException("ApplicationContext is not set");
+        }
+        failedJobHandlerBeanNames = List.of(applicationContext.getBeanNamesForType(FailedJobHandler.class));
+        if(failedJobHandlerBeanNamesClause==null || failedJobHandlerBeanNames.isEmpty()){
+            failedJobHandlerBeanNamesClause = "false";
+        }else{
+            String quote = "$_" + DigestUtils.md5DigestAsHex(UUID.randomUUID().toString().getBytes()) + "$";
+            failedJobHandlerBeanNamesClause = "(not job.is_failed or job.name in(" + failedJobHandlerBeanNames.stream().map(s -> quote + s + quote).collect(Collectors.joining(","))+"))";
+        }
 
         createTables();
         log.info("Starting with worker number={}", threadsCount);
@@ -395,16 +405,6 @@ public class JobExecutor implements BeanNameAware {
             }
         }
 
-        if(applicationContext==null){
-            throw new RuntimeException("ApplicationContext is not set");
-        }
-        failedJobHandlerBeanNames = List.of(applicationContext.getBeanNamesForType(FailedJobHandler.class));
-        if(failedJobHandlerBeanNamesClause==null || failedJobHandlerBeanNames.isEmpty()){
-            failedJobHandlerBeanNamesClause = "false";
-        }else{
-            String quote = "$_" + DigestUtils.md5DigestAsHex(UUID.randomUUID().toString().getBytes()) + "$";
-            failedJobHandlerBeanNamesClause = " job.name in(" + failedJobHandlerBeanNames.stream().map(s -> quote + s + quote).collect(Collectors.joining(","))+")";
-        }
     }
 
     private void submitBackgroudJob(BackgroundJobHandler jobHandler) {
