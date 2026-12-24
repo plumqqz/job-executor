@@ -50,7 +50,7 @@ public abstract class GenericRetryableJobHandler<P,C> extends GenericJobHandler<
     }
 
     public JobState handleThrowable(Job job, P p, C c, Throwable e) {
-        return JobState.ABORT(e.getMessage());
+        return null;
     }
 
 }

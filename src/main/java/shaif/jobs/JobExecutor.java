@@ -666,6 +666,20 @@ public class JobExecutor implements BeanNameAware {
         return submit(bean.getBeanName(), parameters,Instant.now(), parentJobId, dependsOn, List.of(), true);
     }
 
+    /**
+     *
+     * @param bean бин типа GenericJobHandler
+     * @param parameters параметры
+     * @param runAfter время старта
+     * @param parentJobId родительский jobId
+     * @param dependsOn от кого зависит
+     * @param dependentOf кто от него зависит
+     * @param ignoreExistingJob игнорировать ли имеющийся запуск или выбрасывать ошибку
+     * @return
+     * @param <P> параметры
+     * @param <C> контекст
+     * @param <T> собственно тип обработчика
+     */
     public<P, C, T extends GenericJobHandler<P,C>> Long start(@NonNull T bean,
                                                                @NonNull P parameters,
                                                                @NonNull Instant runAfter,
